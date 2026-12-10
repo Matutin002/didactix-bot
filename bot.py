@@ -425,7 +425,27 @@ async def cmd_resumir_todo(ctx):
 
 @bot.command(name="ayuda")
 async def cmd_ayuda(ctx):
-    await ctx.send("🎓 **Comandos Didactix:**\n• `!u1` / `!u2` / `!u3` / `!didactica` [pregunta] (+5 pts)\n• `!lista` / `!resumir [autor]` (+10 pts) / `!resumir_unidad [1/2/3]`\n• `!examen [1/2/3]` + `!responder [texto]` (+20 pts)\n• `!perfil` / `!ranking` / `!premios` / `!canjear [falta/punto]`")
+    mensaje = (
+        "🎓 **¡Hola! Soy Didactix, tu asistente virtual de Didáctica General.** 📚\n"
+        "Fui diseñado especialmente para acompañar a estudiantes y futuros docentes de la cátedra. "
+        "Todas mis respuestas, resúmenes y exámenes se basan **exclusivamente en los 44 textos oficiales de la materia** (Unidades 1, 2 y 3), citando siempre a cada autor.\n\n"
+        "📌 **1. Consultas Teóricas (+5 pts por consulta)**\n"
+        "• `!u1 [pregunta]` → Dudas sobre la **Unidad 1** (Didáctica general, currículum, tecnologías y aprendizaje ubicuo)\n"
+        "• `!u2 [pregunta]` → Dudas sobre la **Unidad 2** (Justicia curricular, diseño, lo grupal y enseñanza)\n"
+        "• `!u3 [pregunta]` → Dudas sobre la **Unidad 3** (Evaluación, programación y métodos de enseñanza)\n"
+        "• `!didactica [pregunta]` o `!general [pregunta]` → Busca en toda la materia conectando autores\n\n"
+        "📖 **2. Resúmenes y Bibliografía (+10 pts por ficha)**\n"
+        "• `!lista` → Ver los 44 textos cargados en la cátedra\n"
+        "• `!resumir [autor o tema]` → Arma una ficha de estudio puntual *(ej.: `!resumir Angulo Rasco`)*\n"
+        "• `!resumir_unidad [1 / 2 / 3]` → Resume todos los textos de una unidad uno por uno (`!parar` lo detiene)\n\n"
+        "📝 **3. Simulacro de Examen (+20 pts por entrega)**\n"
+        "• `!examen [1 / 2 / 3 / general]` → Te formulo una pregunta tipo parcial/final o caso de aula\n"
+        "• `!responder [tu desarrollo]` → Corrijo tu respuesta según los autores y te doy una respuesta modelo de 10\n\n"
+        "🏆 **4. Rangos de Estudio y Recompensas (300 pts)**\n"
+        "• `!perfil` / `!ranking` → Mira tus puntos, tu rol en el servidor y el Top 10 de la comisión\n"
+        "• `!premios` / `!canjear [falta / punto]` → Canjea **300 pts** por justificar una falta o sumar +1 punto en TP/evaluación"
+    )
+    await ctx.send(mensaje)
 
 @bot.command(name="parar")
 async def cmd_parar(ctx):
@@ -447,4 +467,5 @@ def iniciar_web():
 
 threading.Thread(target=iniciar_web, daemon=True).start()
 bot.run(DISCORD_TOKEN)
+
 
