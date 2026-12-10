@@ -341,7 +341,7 @@ async def cmd_ranking(ctx):
 
 @bot.command(name="premios")
 async def cmd_premios(ctx):
-    await ctx.send("🎁 **TIENDA DE RECOMPENSAS (300 pts cada una)**\n1️⃣ **`!canjear falta`** → Justificación de una inasistencia.\n2️⃣ **`!canjear punto`** → +1 punto extra en TP o evaluación.")
+    await ctx.send("🎁 **TIENDA DE RECOMPENSAS (300 pts cada una)**\n1️⃣ **`!canjear falta`** → Justificación de una inasistencia.\n2️⃣ **`!canjear punto`** → +1 punto extra en TP o evaluación.\n📌 *Al canjear, se descuentan 300 pts y se emite un comprobante oficial para el equipo docente.*")
 
 @bot.command(name="canjear")
 async def cmd_canjear(ctx, opcion: str = ""):
@@ -447,3 +447,4 @@ def iniciar_web():
 
 threading.Thread(target=iniciar_web, daemon=True).start()
 bot.run(DISCORD_TOKEN)
+
