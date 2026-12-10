@@ -353,6 +353,56 @@ async def cmd_ayuda(ctx):
     )
     await ctx.send(mensaje)
 
+@bot.command(name="premios")
+async def cmd_premios(ctx):
+    mensaje = (
+        "🎁 **TIENDA DE RECOMPENSAS DE LA CÁTEDRA (300 pts cada una)**\n"
+        "Al alcanzar los **300 puntos** estudiando con Didactix, puedes canjearlos por uno de estos beneficios (sujetos a acuerdo con la cátedra):\n\n"
+        "1️⃣ **`!canjear falta`** → Justificación de una inasistencia a clase.\n"
+        "2️⃣ **`!canjear punto`** → +1 punto extra en un Trabajo Práctico o instancia evaluativa.\n\n"
+        "📌 *Al canjear, se descuentan 300 pts y se emite un comprobante oficial para el equipo docente.*"
+    )
+    await ctx.send(mensaje)
+
+@bot.command(name="canjear")
+async def cmd_canjear(ctx, opcion: str = ""):
+    if not ctx.guild:
+        return
+    opcion = opcion.lower().strip()
+    if opcion not in ["falta", "punto"]:
+        await ctx.send("⚠️ Indica qué recompensa quieres canjear: **`!canjear falta`** o **`!canjear punto`** (costo: 300 pts).")
+        return
+
+    datos = await cargar_puntos_desde_discord(ctx.guild)
+    uid = str(ctx.author.id)
+    pts_actuales = datos.get(uid, 0)
+
+    if pts_actuales < 300:
+        faltan = 300 - pts_actuales
+        await ctx.send(f"⏳ Todavía te faltan **{faltan} puntos** para canjear un beneficio (tienes `{pts_actuales}/300 pts`). ¡Sigue practicando con `!examen` o consultas!")
+        return
+
+    datos[uid] = pts_actuales - 300
+    puntos_cache[ctx.guild.id] = datos
+    canal = discord.utils.get(ctx.guild.text_channels, name="registro-puntos")
+    if canal:
+        try:
+            await canal.send(json.dumps(datos))
+        except Exception:
+            pass
+
+    beneficio = "Justificación de 1 falta" if opcion == "falta" else "+1 punto en Trabajo Práctico / Evaluación"
+    comprobante = (
+        f"🎟️ **COMPROBANTE OFICIAL DE CANJE — DIDÁCTICA GENERAL**\n"
+        f"• **Estudiante:** {ctx.author.mention} ({ctx.author.display_name})\n"
+        f"• **Beneficio canjeado:** **{beneficio}**\n"
+        f"• **Puntos utilizados:** `300 pts` (Saldo restante: `{datos[uid]} pts`)\n"
+        f"📌 *Este mensaje queda registrado como constancia para la cátedra.*"
+    )
+    await ctx.send(comprobante)
+    if canal:
+        await canal.send(f"🎟️ REGISTRO CANJE: {ctx.author.display_name} -> {beneficio}")
+
 @bot.command(name="parar")
 async def cmd_parar(ctx):
     global detener_resumen
@@ -373,5 +423,6 @@ def iniciar_web():
 
 threading.Thread(target=iniciar_web, daemon=True).start()
 bot.run(DISCORD_TOKEN)
+
 
 
