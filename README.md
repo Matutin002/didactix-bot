@@ -58,3 +58,19 @@ El sistema funciona con una arquitectura en la nube sin costo de mantenimiento:
 
 ### ¿Cómo actualizar bibliografía en futuras cohortes?
 Para agregar un texto nuevo al programa, basta con subir el archivo PDF al repositorio en GitHub (**Add file → Upload files**) y añadir una palabra clave de su título o autor en el diccionario `AUTORES_UNIDAD` dentro de `bot.py`. El servidor se actualiza automáticamente en 1 minuto.
+
+---
+
+## 🚀 ¿Cómo crear tu propia copia del bot en 4 pasos? (Para Docentes y Estudiantes)
+
+Si eres docente o estudiante y quieres levantar tu propia instancia de **Didactix** (para esta u otra materia) sin programar ni instalar nada en tu computadora:
+
+1. **Copia este repositorio:** Haz clic en el botón verde **Use this template** (o **Fork**) arriba a la derecha para guardarlo en tu propia cuenta de [GitHub](https://github.com). *(Si es para otra materia, reemplaza los PDFs y actualiza las palabras clave en `AUTORES_UNIDAD` dentro de `bot.py`)*.
+2. **Obtén tus 2 claves gratuitas:**
+   * **Discord:** Crea una aplicación en el [Discord Developer Portal](https://discord.com) → pestaña **Bot** → activa **Message Content Intent** y copia tu `DISCORD_TOKEN`.
+   * **Google Gemini:** Genera una clave gratuita en [Google AI Studio](https://google.com) y copia tu `GEMINI_API_KEY`.
+3. **Despliégalo gratis en la nube:**
+   * Entra a [Render](https://render.com) iniciando sesión con GitHub → **New + → Web Service** → selecciona tu repositorio.
+   * Configura **Build Command:** `pip install -r requirements.txt` y **Start Command:** `python bot.py`.
+   * En **Environment Variables**, agrega `DISCORD_TOKEN` y `GEMINI_API_KEY` con tus claves y haz clic en **Deploy Web Service**.
+4. **Mantén el bot activo 24/7 (Opcional):** Crea un monitor gratuito tipo HTTP en [UptimeRobot](https://uptimerobot.com) apuntando cada 5 minutos a la URL pública que te asigna Render.
