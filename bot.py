@@ -1,5 +1,6 @@
 ﻿import os
 import glob
+import random
 import asyncio
 import threading
 import unicodedata
@@ -20,6 +21,7 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 
 todos_los_pdfs = []
 detener_resumen = False
+examenes_activos = {}
 
 AUTORES_UNIDAD = {
     "1": [
@@ -93,7 +95,7 @@ async def generar_con_respaldo(contenidos, instruccion):
 
 @bot.event
 async def on_ready():
-    print(f"Bot conectado como {bot.user} - Listo para responder!")
+    print(f"Bot conectado como {bot.user} - Listo con Modo Examen!")
 
 @bot.command(name="didactica")
 async def cmd_didactica(ctx, *, pregunta: str):
@@ -206,6 +208,75 @@ async def cmd_resumir(ctx, *, busqueda: str):
                 await ctx.send(respuesta.text[i:i+1900])
         except Exception as e:
             await ctx.send(f"❌ Error al resumir: {e}")
+
+@bot.command(name="examen")
+async def cmd_examen(ctx, tema: str = "general"):
+    async with ctx.typing():
+        archivos, error = await asyncio.to_thread(obtener_todos_pdfs)
+        if error:
+            await ctx.send(f"⚠️ {error}")
+            return
+        num = tema.lower().replace("u", "").replace("unidad", "").strip()
+        if num in AUTORES_UNIDAD:
+            pool = filtrar_por_unidad(archivos, num)
+            titulo = f"Unidad {num}"
+        else:
+            pool = archivos
+            titulo = "Toda la materia"
+
+        if not pool:
+            await ctx.send(f"⚠️ No encontre textos para {titulo}.")
+            return
+
+        elegidos = random.sample(pool, min(2, len(pool)))
+        nombres = ", ".join([a.display_name for a in elegidos])
+        instruccion = (
+            f"Eres un profesor titular de Didactica General tomando examen final ({titulo}). "
+            f"Basandote UNICAMENTE en los textos adjuntos ({nombres}), formula UNA pregunta de examen desafiante "
+            "para un futuro docente (puede ser desarrollar un concepto clave, relacionar autores o analizar una situacion de aula). "
+            "Indica sobre que autor/texto es la pregunta, pero NO des la respuesta todavia."
+        )
+        try:
+            respuesta = await generar_con_respaldo(elegidos, instruccion)
+            examenes_activos[ctx.author.id] = {
+                "archivos": elegidos,
+                "pregunta": respuesta.text
+            }
+            mensaje = (
+                f"📝 **SIMULACRO DE EXAMEN ({titulo})**\n\n"
+                f"{respuesta.text}\n\n"
+                "👉 *Escribe `!responder` seguido de tu desarrollo para que te corrija.*"
+            )
+            for i in range(0, len(mensaje), 1900):
+                await ctx.send(mensaje[i:i+1900])
+        except Exception as e:
+            await ctx.send(f"❌ Error al generar examen: {e}")
+
+@bot.command(name="responder")
+async def cmd_responder(ctx, *, respuesta_usuario: str):
+    datos = examenes_activos.get(ctx.author.id)
+    if not datos:
+        await ctx.send("⚠️ No tienes ninguna pregunta de examen activa. Escribe `!examen 1`, `!examen 2`, `!examen 3` o `!examen general` primero.")
+        return
+
+    async with ctx.typing():
+        instruccion = (
+            "Eres un profesor titular de Didactica General corrigiendo un examen final. "
+            "Evalua la respuesta del estudiante comparandola con los documentos PDF adjuntos.\n\n"
+            f"Pregunta del examen:\n{datos['pregunta']}\n\n"
+            f"Respuesta del estudiante:\n{respuesta_usuario}\n\n"
+            "Organiza tu devolucion en:\n"
+            "1) ✅ **Aciertos** (que conceptos explico bien)\n"
+            "2) 🔍 **A mejorar o completar** (que falto segun los autores del PDF)\n"
+            "3) 🏆 **Respuesta modelo de 10** (como redactarlo de forma completa para el examen)"
+        )
+        try:
+            correccion = await generar_con_respaldo(datos["archivos"], instruccion)
+            del examenes_activos[ctx.author.id]
+            for i in range(0, len(correccion.text), 1900):
+                await ctx.send(correccion.text[i:i+1900])
+        except Exception as e:
+            await ctx.send(f"❌ Error al corregir: {e}")
 
 async def procesar_resumen_lista(ctx, lista_archivos, titulo):
     global detener_resumen
