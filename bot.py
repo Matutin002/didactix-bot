@@ -162,34 +162,11 @@ async def cmd_resumir(ctx, *, busqueda: str):
         except Exception as e:
             await ctx.send(f"❌ Error al resumir: {e}")
 
-@bot.command(name="resumir_unidad")
-async def cmd_resumir_unidad(ctx, num_unidad: str):
+async def procesar_resumen_lista(ctx, lista_archivos, titulo):
     global detener_resumen
     detener_resumen = False
-    num = num_unidad.lower().replace("u", "").replace("unidad", "").strip()
-    claves = AUTORES_UNIDAD.get(num, [])
-
-    if not claves:
-        await ctx.send("⚠️ Indica una unidad valida (`1`, `2` o `3`). Ejemplo: `!resumir_unidad 1`")
-        return
-
-    archivos, error = await asyncio.to_thread(obtener_todos_pdfs)
-    if error:
-        await ctx.send(f"⚠️ {error}")
-        return
-
-    seleccionados = [
-        a for a in archivos
-        if any(clave in a.display_name.lower() for clave in claves)
-    ]
-
-    if not seleccionados:
-        await ctx.send(f"⚠️ No encontre textos que coincidan con los autores de la Unidad {num}. Usa `!lista` para revisar los nombres.")
-        return
-
-    await ctx.send(f"📚 **Iniciando resumen de la Unidad {num}** ({len(seleccionados)} textos). Usa `!parar` para detenerlo...")
-
-    for idx, archivo in enumerate(seleccionados, 1):
+    await ctx.send(f"📚 **Iniciando resumen de {titulo}** ({len(lista_archivos)} textos). Usa `!parar` para detenerlo...")
+    for idx, archivo in enumerate(lista_archivos, 1):
         if detener_resumen:
             await ctx.send("🛑 Resumen detenido.")
             return
@@ -207,7 +184,7 @@ async def cmd_resumir_unidad(ctx, num_unidad: str):
                         model="gemini-3.5-flash-lite",
                         contents=[archivo, instruccion]
                     )
-                    txt = f"### 📄 [{idx}/{len(seleccionados)}] {archivo.display_name}\n" + respuesta.text
+                    txt = f"### 📄 [{idx}/{len(lista_archivos)}] {archivo.display_name}\n" + respuesta.text
                     for i in range(0, len(txt), 1900):
                         await ctx.send(txt[i:i+1900])
                     break
@@ -217,34 +194,53 @@ async def cmd_resumir_unidad(ctx, num_unidad: str):
                         await asyncio.sleep(60)
                     else:
                         await ctx.send(f"⚠️ Error con {archivo.display_name}: {e}")
-            if idx < len(seleccionados) and not detener_resumen:
+            if idx < len(lista_archivos) and not detener_resumen:
                 await asyncio.sleep(35)
-
     if not detener_resumen:
-        await ctx.send(f"✅ **¡Listo! Termine de resumir la Unidad {num}.**")
+        await ctx.send(f"✅ **¡Listo! Termine de resumir {titulo}.**")
 
-@bot.command(name="resumir_todo")
-async def cmd_resumir_todo(ctx):
-    global detener_resumen
-    detener_resumen = False
+@bot.command(name="resumir_unidad")
+async def cmd_resumir_unidad(ctx, num_unidad: str):
+    num = num_unidad.lower().replace("u", "").replace("unidad", "").strip()
+    claves = AUTORES_UNIDAD.get(num, [])
+    if not claves:
+        await ctx.send("⚠️ Indica una unidad valida (`1`, `2` o `3`). Ejemplo: `!resumir_unidad 1`")
+        return
     archivos, error = await asyncio.to_thread(obtener_todos_pdfs)
     if error:
         await ctx.send(f"⚠️ {error}")
         return
-    await ctx.send(f"📚 Iniciando resumen de los {len(archivos)} textos uno por uno. Usa `!parar` para detenerlo...")
-    for idx, archivo in enumerate(archivos, 1):
-        if detener_resumen:
-            await ctx.send("🛑 Resumen detenido.")
-            return
-        async with ctx.typing():
-            instruccion = (
-                f"Eres un profesor experto en Didactica General. Resume y explica con claridad el texto {archivo.display_name}: "
-                "1) Autor y tema central, 2) Conceptos clave, y 3) Ideas principales para el examen. Basate SOLO en el PDF."
-            )
-            for intento in range(2):
-                if detener_resumen:
-                    break
-                try:
-                    respuesta = await asyncio.to_thread(
-                        client.models.generate_content,
-                        model="gemini-3.5-flash-lite",
+    seleccionados = [a for a in archivos if any(c in a.display_name.lower() for c in claves)]
+    if not seleccionados:
+        await ctx.send(f"⚠️ No encontre textos para la Unidad {num}. Usa `!lista` para revisar los nombres.")
+        return
+    await procesar_resumen_lista(ctx, seleccionados, f"la Unidad {num}")
+
+@bot.command(name="resumir_todo")
+async def cmd_resumir_todo(ctx):
+    archivos, error = await asyncio.to_thread(obtener_todos_pdfs)
+    if error:
+        await ctx.send(f"⚠️ {error}")
+        return
+    await procesar_resumen_lista(ctx, archivos, "todos los textos")
+
+@bot.command(name="parar")
+async def cmd_parar(ctx):
+    global detener_resumen
+    detener_resumen = True
+    await ctx.send("🛑 Deteniendo el resumen despues del texto actual...")
+
+class KeepAliveHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Didactix activo 24/7")
+    def log_message(self, format, *args):
+        pass
+
+def iniciar_web():
+    puerto = int(os.environ.get("PORT", 8080))
+    HTTPServer(("0.0.0.0", puerto), KeepAliveHandler).serve_forever()
+
+threading.Thread(target=iniciar_web, daemon=True).start()
+bot.run(DISCORD_TOKEN)
