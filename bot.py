@@ -333,6 +333,26 @@ async def cmd_resumir_todo(ctx):
         return
     await procesar_resumen_lista(ctx, archivos, "todos los textos")
 
+@bot.command(name="ayuda")
+async def cmd_ayuda(ctx):
+    mensaje = (
+        "🎓 **¡Hola! Soy Didactix, tu asistente virtual de Didáctica General.**\n"
+        "Estoy entrenado exclusivamente con la bibliografía oficial de la cátedra (Unidades 1, 2 y 3).\n\n"
+        "📌 **Consultas por Unidad:**\n"
+        "• `!u1 [pregunta]` → Dudas sobre la Unidad 1 (Didáctica, currículum, tecnologías y aprendizaje ubicuo)\n"
+        "• `!u2 [pregunta]` → Dudas sobre la Unidad 2 (Justicia curricular, diseño, lo grupal y enseñanza)\n"
+        "• `!u3 [pregunta]` → Dudas sobre la Unidad 3 (Evaluación, programación y métodos de enseñanza)\n"
+        "• `!didactica [pregunta]` o `!general [pregunta]` → Busca en toda la materia conectando autores\n\n"
+        "📚 **Resúmenes y Bibliografía:**\n"
+        "• `!lista` → Ver los 44 textos cargados en la cátedra\n"
+        "• `!resumir [autor o tema]` → Ficha de estudio de un texto puntual (ej.: `!resumir Angulo Rasco`)\n"
+        "• `!resumir_unidad [1/2/3]` → Resume todos los textos de una unidad uno por uno (`!parar` lo detiene)\n\n"
+        "📝 **Práctica para Parciales y Finales:**\n"
+        "• `!examen [1/2/3/general]` → Te hago una pregunta de examen sobre esa unidad\n"
+        "• `!responder [tu desarrollo]` → Corrijo tu respuesta según los autores y te doy un modelo de 10"
+    )
+    await ctx.send(mensaje)
+
 @bot.command(name="parar")
 async def cmd_parar(ctx):
     global detener_resumen
@@ -353,3 +373,4 @@ def iniciar_web():
 
 threading.Thread(target=iniciar_web, daemon=True).start()
 bot.run(DISCORD_TOKEN)
+
