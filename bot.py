@@ -19,10 +19,8 @@ intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-unidades = {}
-cargando = False
+cache_unidades = {}
 detener_resumen = False
-error_carga = ""
 
 def detectar_unidad(ruta):
     ruta_mayus = ruta.upper()
@@ -36,79 +34,47 @@ def detectar_unidad(ruta):
         return "1"
     return "otras"
 
-def preparar_pdfs():
-    global error_carga
+def obtener_archivos_unidad(num_unidad):
+    if num_unidad in cache_unidades and cache_unidades[num_unidad]:
+        return cache_unidades[num_unidad]
+
     ya_en_nube = {}
     try:
         for f in client.files.list():
             if f.display_name:
                 ya_en_nube[f.display_name] = f
     except Exception as e:
-        error_carga = f"Error conectando con Gemini API (revisa tu GEMINI_API_KEY): {e}"
-        print(error_carga)
-        return {}
+        print(f"Aviso nube: {e}")
 
     rutas_pdf = glob.glob("apuntes/**/*.pdf", recursive=True)
-    if not rutas_pdf:
-        error_carga = "No se encontro la carpeta 'apuntes' con PDFs en el servidor."
-        print(error_carga)
-        return {}
-
-    resultado = {}
+    lista = []
     for ruta in rutas_pdf:
-        unidad = detectar_unidad(ruta)
-        if unidad not in resultado:
-            resultado[unidad] = []
+        if detectar_unidad(ruta) == num_unidad:
+            nombre_limpio = unicodedata.normalize("NFKD", os.path.basename(ruta)).encode("ascii", "ignore").decode("ascii")
+            if nombre_limpio in ya_en_nube:
+                lista.append(ya_en_nube[nombre_limpio])
+            else:
+                try:
+                    with open(ruta, "rb") as f:
+                        archivo = client.files.upload(file=f, config={"mime_type": "application/pdf", "display_name": nombre_limpio})
+                        lista.append(archivo)
+                except Exception as e:
+                    print(f"Error subiendo {nombre_limpio}: {e}")
 
-        nombre_limpio = unicodedata.normalize("NFKD", os.path.basename(ruta)).encode("ascii", "ignore").decode("ascii")
-        if nombre_limpio in ya_en_nube:
-            resultado[unidad].append(ya_en_nube[nombre_limpio])
-        else:
-            print(f"Subiendo a Unidad {unidad}: {nombre_limpio}")
-            try:
-                with open(ruta, "rb") as f:
-                    archivo = client.files.upload(file=f, config={"mime_type": "application/pdf", "display_name": nombre_limpio})
-                    resultado[unidad].append(archivo)
-            except Exception as e:
-                print(f"Error subiendo {nombre_limpio}: {e}")
-    return resultado
+    cache_unidades[num_unidad] = lista
+    return lista
 
 @bot.event
 async def on_ready():
-    global unidades, cargando
-    print(f"Bot conectado como {bot.user}")
-    if unidades or cargando:
-        return
-    cargando = True
-    try:
-        print("Organizando apuntes por unidad...")
-        unidades = await asyncio.to_thread(preparar_pdfs)
-        for u, lista in sorted(unidades.items()):
-            print(f"Unidad {u}: {len(lista)} textos listos.")
-        print("Todo listo!")
-    finally:
-        cargando = False
-
-async def verificar_listo(ctx):
-    if cargando:
-        await ctx.send("Todavia estoy organizando los apuntes, dame unos segundos.")
-        return False
-    if error_carga:
-        await ctx.send(f"Hubo un problema al cargar los apuntes: `{error_carga}`")
-        return False
-    if not unidades:
-        await ctx.send("No hay apuntes cargados. Revisa los Logs en Render.")
-        return False
-    return True
+    print(f"Bot conectado como {bot.user} - Listo al instante!")
 
 async def responder_unidad(ctx, num_unidad, pregunta):
-    if not await verificar_listo(ctx):
-        return
-    archivos = unidades.get(num_unidad, [])
-    if not archivos:
-        await ctx.send(f"No encontre textos cargados para la Unidad {num_unidad}.")
-        return
     async with ctx.typing():
+        archivos = await asyncio.to_thread(obtener_archivos_unidad, num_unidad)
+        if not archivos:
+            await ctx.send(f"No encontre textos en la Unidad {num_unidad} (revisa la carpeta apuntes o tu GEMINI_API_KEY).")
+            return
+
         instruccion = (
             f"Eres un profesor asistente experto en Didactica General (Unidad {num_unidad}). "
             "Responde basandote UNICAMENTE en los documentos PDF adjuntos. "
@@ -155,12 +121,14 @@ async def cmd_didactica(ctx, unidad: str, *, pregunta: str):
 
 @bot.command(name="general")
 async def cmd_general(ctx, *, pregunta: str):
-    if not await verificar_listo(ctx):
-        return
-    muestra_global = []
-    for u in sorted(unidades.keys()):
-        muestra_global.extend(unidades[u][:2])
     async with ctx.typing():
+        muestra_global = []
+        for u in ["1", "2", "3"]:
+            archs = await asyncio.to_thread(obtener_archivos_unidad, u)
+            muestra_global.extend(archs[:2])
+        if not muestra_global:
+            await ctx.send("No encontre textos cargados.")
+            return
         instruccion = (
             "Eres un profesor titular de Didactica General. "
             "Responde de forma integral conectando las unidades de la materia, basandote UNICAMENTE en los PDFs adjuntos. "
@@ -181,18 +149,17 @@ async def cmd_general(ctx, *, pregunta: str):
 
 @bot.command(name="resumir")
 async def cmd_resumir(ctx, *, busqueda: str):
-    if not await verificar_listo(ctx):
-        return
-    termino = unicodedata.normalize("NFKD", busqueda.lower()).encode("ascii", "ignore").decode("ascii")
-    encontrados = []
-    for lista in unidades.values():
-        for archivo in lista:
-            if termino in archivo.display_name.lower() and archivo not in encontrados:
-                encontrados.append(archivo)
-    if not encontrados:
-        await ctx.send(f"No encontre ningun PDF con {busqueda}.")
-        return
     async with ctx.typing():
+        termino = unicodedata.normalize("NFKD", busqueda.lower()).encode("ascii", "ignore").decode("ascii")
+        encontrados = []
+        for u in ["1", "2", "3", "4"]:
+            archs = await asyncio.to_thread(obtener_archivos_unidad, u)
+            for archivo in archs:
+                if termino in archivo.display_name.lower() and archivo not in encontrados:
+                    encontrados.append(archivo)
+        if not encontrados:
+            await ctx.send(f"No encontre ningun PDF con {busqueda}.")
+            return
         nombres = ", ".join([f.display_name for f in encontrados[:2]])
         instruccion = (
             f"Eres un profesor experto en Didactica General. Resume y explica el texto: {nombres}. "
@@ -214,11 +181,10 @@ async def cmd_resumir(ctx, *, busqueda: str):
 @bot.command(name="resumir_unidad")
 async def cmd_resumir_unidad(ctx, num_unidad: str):
     global detener_resumen
-    if not await verificar_listo(ctx):
-        return
     detener_resumen = False
     num = num_unidad.lower().replace("u", "").replace("unidad", "").strip()
-    archivos = unidades.get(num, [])
+    await ctx.send(f"Preparando textos de la Unidad {num}...")
+    archivos = await asyncio.to_thread(obtener_archivos_unidad, num)
     if not archivos:
         await ctx.send(f"No encontre textos en la Unidad {num}.")
         return
@@ -262,3 +228,17 @@ async def cmd_parar(ctx):
     detener_resumen = True
     await ctx.send("Deteniendo el resumen despues del texto actual...")
 
+class KeepAliveHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Didactix activo 24/7")
+    def log_message(self, format, *args):
+        pass
+
+def iniciar_web():
+    puerto = int(os.environ.get("PORT", 8080))
+    HTTPServer(("0.0.0.0", puerto), KeepAliveHandler).serve_forever()
+
+threading.Thread(target=iniciar_web, daemon=True).start()
+bot.run(DISCORD_TOKEN)
