@@ -75,6 +75,22 @@ def filtrar_por_unidad(archivos, num_unidad):
     claves = AUTORES_UNIDAD.get(num_unidad, [])
     return [a for a in archivos if any(c in a.display_name.lower() for c in claves)]
 
+async def generar_con_respaldo(contenidos, instruccion):
+    modelos = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
+    ultimo_error = None
+    for idx, modelo in enumerate(modelos):
+        try:
+            return await asyncio.to_thread(
+                client.models.generate_content,
+                model=modelo,
+                contents=contenidos + [instruccion]
+            )
+        except Exception as e:
+            ultimo_error = e
+            if idx < len(modelos) - 1:
+                await asyncio.sleep(5)
+    raise ultimo_error
+
 @bot.event
 async def on_ready():
     print(f"Bot conectado como {bot.user} - Listo para responder!")
@@ -96,7 +112,7 @@ async def cmd_didactica(ctx, *, pregunta: str):
                 f"Pregunta: {pregunta}"
             )
             try:
-                resp = await asyncio.to_thread(client.models.generate_content, model="gemini-3.5-flash-lite", contents=bloque + [instruccion])
+                resp = await generar_con_respaldo(bloque, instruccion)
                 txt = resp.text.strip()
                 if txt and "NADA" not in txt[:15].upper():
                     respuestas_parciales.append(txt)
@@ -129,7 +145,7 @@ async def responder_unidad_especifica(ctx, num_unidad, pregunta):
                 f"Pregunta: {pregunta}"
             )
             try:
-                resp = await asyncio.to_thread(client.models.generate_content, model="gemini-3.5-flash-lite", contents=bloque + [instruccion])
+                resp = await generar_con_respaldo(bloque, instruccion)
                 txt = resp.text.strip()
                 if txt and "NADA" not in txt[:15].upper():
                     respuestas.append(txt)
@@ -185,7 +201,7 @@ async def cmd_resumir(ctx, *, busqueda: str):
         nombres = ", ".join([f.display_name for f in encontrados[:2]])
         instruccion = f"Eres profesor experto en Didactica General. Resume y explica {nombres}: 1) Idea central, 2) Conceptos clave, 3) Aplicacion para examen. Basate SOLO en el PDF."
         try:
-            respuesta = await asyncio.to_thread(client.models.generate_content, model="gemini-3.5-flash-lite", contents=encontrados[:2] + [instruccion])
+            respuesta = await generar_con_respaldo(encontrados[:2], instruccion)
             for i in range(0, len(respuesta.text), 1900):
                 await ctx.send(respuesta.text[i:i+1900])
         except Exception as e:
@@ -201,19 +217,20 @@ async def procesar_resumen_lista(ctx, lista_archivos, titulo):
             return
         async with ctx.typing():
             instruccion = f"Eres profesor experto en Didactica General. Resume {archivo.display_name}: 1) Autor y tema central, 2) Conceptos clave, 3) Ideas para examen. Basate SOLO en el PDF."
-            for intento in range(2):
+            for intento in range(3):
                 if detener_resumen:
                     break
                 try:
-                    respuesta = await asyncio.to_thread(client.models.generate_content, model="gemini-3.5-flash-lite", contents=[archivo, instruccion])
+                    respuesta = await generar_con_respaldo([archivo], instruccion)
                     txt = f"### 📄 [{idx}/{len(lista_archivos)}] {archivo.display_name}\n" + respuesta.text
                     for i in range(0, len(txt), 1900):
                         await ctx.send(txt[i:i+1900])
                     break
                 except Exception as e:
-                    if "429" in str(e) and intento == 0:
-                        await ctx.send(f"⏳ Limite de velocidad con {archivo.display_name}. Esperando 60s...")
-                        await asyncio.sleep(60)
+                    err = str(e)
+                    if ("429" in err or "503" in err or "UNAVAILABLE" in err) and intento < 2:
+                        await ctx.send(f"⏳ Servidor ocupado con {archivo.display_name}. Reintentando en 30s...")
+                        await asyncio.sleep(30)
                     else:
                         await ctx.send(f"⚠️ Error con {archivo.display_name}: {e}")
             if idx < len(lista_archivos) and not detener_resumen:
