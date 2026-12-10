@@ -1,3 +1,4 @@
+@'
 import os
 import glob
 import asyncio
@@ -47,19 +48,16 @@ def obtener_todos_pdfs():
     global todos_los_pdfs
     if todos_los_pdfs:
         return todos_los_pdfs, None
-
     ya_en_nube = {}
     try:
         for f in client.files.list():
             if f.display_name:
                 ya_en_nube[f.display_name] = f
     except Exception as e:
-        return [], f"Error conectando con Gemini API (revisa GEMINI_API_KEY en Render): {e}"
-
+        return [], f"Error conectando con Gemini API: {e}"
     rutas_pdf = sorted(glob.glob("**/*.pdf", recursive=True))
     if not rutas_pdf:
         return [], "No encontre archivos PDF en el servidor."
-
     lista = []
     for ruta in rutas_pdf:
         nombre_limpio = unicodedata.normalize("NFKD", os.path.basename(ruta)).encode("ascii", "ignore").decode("ascii")
@@ -72,7 +70,6 @@ def obtener_todos_pdfs():
                     lista.append(archivo)
             except Exception as e:
                 print(f"Error subiendo {nombre_limpio}: {e}")
-
     todos_los_pdfs = lista
     return lista, None
 
@@ -91,37 +88,28 @@ async def cmd_didactica(ctx, *, pregunta: str):
         if error:
             await ctx.send(f"⚠️ {error}")
             return
-
         bloques = [archivos[i:i+15] for i in range(0, len(archivos), 15)]
         respuestas_parciales = []
-
-        for idx, bloque in enumerate(bloques, 1):
+        for bloque in bloques:
             instruccion = (
                 "Eres un profesor asistente experto en Didactica General. "
-                "Busca si en estos documentos PDF adjuntos hay informacion para responder la pregunta del estudiante. "
-                "Si la hay, responde citando el autor o texto exacto. "
-                "Si ninguno de estos documentos trata el tema, responde UNICAMENTE con la palabra: NADA.\n\n"
+                "Responde la pregunta basandote UNICAMENTE en estos PDFs citando el autor exacto. "
+                "Si ninguno trata el tema, responde SOLO: NADA.\n\n"
                 f"Pregunta: {pregunta}"
             )
             try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model="gemini-3.5-flash-lite",
-                    contents=bloque + [instruccion]
-                )
+                resp = await asyncio.to_thread(client.models.generate_content, model="gemini-3.5-flash-lite", contents=bloque + [instruccion])
                 txt = resp.text.strip()
                 if txt and "NADA" not in txt[:15].upper():
                     respuestas_parciales.append(txt)
             except Exception as e:
-                print(f"Aviso en bloque {idx}: {e}")
-
+                print(f"Aviso en bloque: {e}")
         if not respuestas_parciales:
-            await ctx.send("No encontre informacion sobre esa pregunta en los apuntes cargados. Prueba formularla con otras palabras o menciona un autor.")
+            await ctx.send("No encontre informacion sobre esa pregunta en los apuntes cargados.")
             return
-
-        resultado_final = "\n\n---\n\n".join(respuestas_parciales)
-        for i in range(0, len(resultado_final), 1900):
-            await ctx.send(resultado_final[i:i+1900])
+        final = "\n\n---\n\n".join(respuestas_parciales)
+        for i in range(0, len(final), 1900):
+            await ctx.send(final[i:i+1900])
 
 async def responder_unidad_especifica(ctx, num_unidad, pregunta):
     async with ctx.typing():
@@ -133,7 +121,6 @@ async def responder_unidad_especifica(ctx, num_unidad, pregunta):
         if not seleccionados:
             await ctx.send(f"⚠️ No encontre textos para la Unidad {num_unidad}.")
             return
-
         bloques = [seleccionados[i:i+12] for i in range(0, len(seleccionados), 12)]
         respuestas = []
         for bloque in bloques:
@@ -144,17 +131,12 @@ async def responder_unidad_especifica(ctx, num_unidad, pregunta):
                 f"Pregunta: {pregunta}"
             )
             try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model="gemini-3.5-flash-lite",
-                    contents=bloque + [instruccion]
-                )
+                resp = await asyncio.to_thread(client.models.generate_content, model="gemini-3.5-flash-lite", contents=bloque + [instruccion])
                 txt = resp.text.strip()
                 if txt and "NADA" not in txt[:15].upper():
                     respuestas.append(txt)
             except Exception as e:
                 print(f"Error en unidad {num_unidad}: {e}")
-
         if not respuestas:
             await ctx.send(f"No encontre esa informacion en los textos de la Unidad {num_unidad}.")
             return
@@ -200,23 +182,14 @@ async def cmd_resumir(ctx, *, busqueda: str):
         termino = unicodedata.normalize("NFKD", busqueda.lower()).encode("ascii", "ignore").decode("ascii")
         encontrados = [a for a in archivos if termino in a.display_name.lower()]
         if not encontrados:
-            await ctx.send(f"⚠️ No encontre ningun PDF con **{busqueda}**. Usa `!lista` para ver los nombres exactos.")
+            await ctx.send(f"⚠️ No encontre ningun PDF con **{busqueda}**.")
             return
         nombres = ", ".join([f.display_name for f in encontrados[:2]])
-        instruccion = (
-            f"Eres un profesor experto en Didactica General. Resume y explica el texto: {nombres}. "
-            "Incluye: 1) Idea central del autor, 2) Conceptos clave, y 3) Aplicacion practica para un examen. "
-            "Basate UNICAMENTE en el PDF."
-        )
+        instruccion = f"Eres profesor experto en Didactica General. Resume y explica {nombres}: 1) Idea central, 2) Conceptos clave, 3) Aplicacion para examen. Basate SOLO en el PDF."
         try:
-            respuesta = await asyncio.to_thread(
-                client.models.generate_content,
-                model="gemini-3.5-flash-lite",
-                contents=encontrados[:2] + [instruccion]
-            )
-            texto = respuesta.text
-            for i in range(0, len(texto), 1900):
-                await ctx.send(texto[i:i+1900])
+            respuesta = await asyncio.to_thread(client.models.generate_content, model="gemini-3.5-flash-lite", contents=encontrados[:2] + [instruccion])
+            for i in range(0, len(respuesta.text), 1900):
+                await ctx.send(respuesta.text[i:i+1900])
         except Exception as e:
             await ctx.send(f"❌ Error al resumir: {e}")
 
@@ -229,17 +202,27 @@ async def procesar_resumen_lista(ctx, lista_archivos, titulo):
             await ctx.send("🛑 Resumen detenido.")
             return
         async with ctx.typing():
-            instruccion = (
-                f"Eres un profesor experto en Didactica General. Resume y explica con claridad el texto {archivo.display_name}: "
-                "1) Autor y tema central, 2) Conceptos clave, y 3) Ideas principales para el examen. Basate SOLO en el PDF."
-            )
+            instruccion = f"Eres profesor experto en Didactica General. Resume {archivo.display_name}: 1) Autor y tema central, 2) Conceptos clave, 3) Ideas para examen. Basate SOLO en el PDF."
             for intento in range(2):
                 if detener_resumen:
                     break
                 try:
-                    respuesta = await asyncio.to_thread(
-                        client.models.generate_content,
-                        model="gemini-3.5-flash-lite",
-                        contents=[archivo, instruccion]
-                    )
+                    respuesta = await asyncio.to_thread(client.models.generate_content, model="gemini-3.5-flash-lite", contents=[archivo, instruccion])
                     txt = f"### 📄 [{idx}/{len(lista_archivos)}] {archivo.display_name}\n" + respuesta.text
+                    for i in range(0, len(txt), 1900):
+                        await ctx.send(txt[i:i+1900])
+                    break
+                except Exception as e:
+                    if "429" in str(e) and intento == 0:
+                        await ctx.send(f"⏳ Limite de velocidad con {archivo.display_name}. Esperando 60s...")
+                        await asyncio.sleep(60)
+                    else:
+                        await ctx.send(f"⚠️ Error con {archivo.display_name}: {e}")
+            if idx < len(lista_archivos) and not detener_resumen:
+                await asyncio.sleep(35)
+    if not detener_resumen:
+        await ctx.send(f"✅ **¡Listo! Termine de resumir {titulo}.**")
+
+@bot.command(name="resumir_unidad")
+async def cmd_resumir_unidad(ctx, num_unidad: str):
+    num = num_unidad.lower().replace("u", "").replace("unidad", "").strip()
