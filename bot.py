@@ -1,7 +1,9 @@
-﻿import os
+import os
 import glob
 import asyncio
+import threading
 import unicodedata
+from http.server import HTTPServer, BaseHTTPRequestHandler
 import discord
 from discord.ext import commands
 from google import genai
@@ -20,6 +22,7 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 unidades = {}
 cargando = False
 detener_resumen = False
+error_carga = ""
 
 def detectar_unidad(ruta):
     ruta_mayus = ruta.upper()
@@ -34,17 +37,24 @@ def detectar_unidad(ruta):
     return "otras"
 
 def preparar_pdfs():
+    global error_carga
     ya_en_nube = {}
     try:
         for f in client.files.list():
             if f.display_name:
                 ya_en_nube[f.display_name] = f
     except Exception as e:
-        print(f"Aviso al listar nube: {e}")
+        error_carga = f"Error conectando con Gemini API (revisa tu GEMINI_API_KEY): {e}"
+        print(error_carga)
+        return {}
 
     rutas_pdf = glob.glob("apuntes/**/*.pdf", recursive=True)
-    resultado = {}
+    if not rutas_pdf:
+        error_carga = "No se encontro la carpeta 'apuntes' con PDFs en el servidor."
+        print(error_carga)
+        return {}
 
+    resultado = {}
     for ruta in rutas_pdf:
         unidad = detectar_unidad(ruta)
         if unidad not in resultado:
@@ -60,7 +70,7 @@ def preparar_pdfs():
                     archivo = client.files.upload(file=f, config={"mime_type": "application/pdf", "display_name": nombre_limpio})
                     resultado[unidad].append(archivo)
             except Exception as e:
-                print(f"Error con {nombre_limpio}: {e}")
+                print(f"Error subiendo {nombre_limpio}: {e}")
     return resultado
 
 @bot.event
@@ -70,16 +80,29 @@ async def on_ready():
     if unidades or cargando:
         return
     cargando = True
-    print("Organizando apuntes por unidad...")
-    unidades = await asyncio.to_thread(preparar_pdfs)
-    cargando = False
-    for u, lista in sorted(unidades.items()):
-        print(f"Unidad {u}: {len(lista)} textos listos.")
-    print("Todo listo! Comandos: !u1, !u2, !u3, !u4, !general, !resumir, !resumir_unidad y !parar.")
+    try:
+        print("Organizando apuntes por unidad...")
+        unidades = await asyncio.to_thread(preparar_pdfs)
+        for u, lista in sorted(unidades.items()):
+            print(f"Unidad {u}: {len(lista)} textos listos.")
+        print("Todo listo!")
+    finally:
+        cargando = False
+
+async def verificar_listo(ctx):
+    if cargando:
+        await ctx.send("Todavia estoy organizando los apuntes, dame unos segundos.")
+        return False
+    if error_carga:
+        await ctx.send(f"Hubo un problema al cargar los apuntes: `{error_carga}`")
+        return False
+    if not unidades:
+        await ctx.send("No hay apuntes cargados. Revisa los Logs en Render.")
+        return False
+    return True
 
 async def responder_unidad(ctx, num_unidad, pregunta):
-    if cargando or not unidades:
-        await ctx.send("Todavia estoy organizando los apuntes, dame unos segundos.")
+    if not await verificar_listo(ctx):
         return
     archivos = unidades.get(num_unidad, [])
     if not archivos:
@@ -120,18 +143,19 @@ async def cmd_u3(ctx, *, pregunta: str):
 async def cmd_u4(ctx, *, pregunta: str):
     await responder_unidad(ctx, "4", pregunta)
 
+@bot.command(name="unidad")
+async def cmd_unidad(ctx, unidad: str, *, pregunta: str):
+    num = unidad.lower().replace("u", "").replace("unidad", "").strip()
+    await responder_unidad(ctx, num, pregunta)
+
 @bot.command(name="didactica")
 async def cmd_didactica(ctx, unidad: str, *, pregunta: str):
     num = unidad.lower().replace("u", "").replace("unidad", "").strip()
-    if num not in ["1", "2", "3", "4"]:
-        await ctx.send("Indica la unidad primero. Ejemplo: !didactica 1 Que es el curriculum?")
-        return
     await responder_unidad(ctx, num, pregunta)
 
 @bot.command(name="general")
 async def cmd_general(ctx, *, pregunta: str):
-    if cargando or not unidades:
-        await ctx.send("Todavia estoy organizando los apuntes, dame unos segundos.")
+    if not await verificar_listo(ctx):
         return
     muestra_global = []
     for u in sorted(unidades.keys()):
@@ -157,8 +181,7 @@ async def cmd_general(ctx, *, pregunta: str):
 
 @bot.command(name="resumir")
 async def cmd_resumir(ctx, *, busqueda: str):
-    if cargando or not unidades:
-        await ctx.send("Todavia estoy organizando los apuntes, dame unos segundos.")
+    if not await verificar_listo(ctx):
         return
     termino = unicodedata.normalize("NFKD", busqueda.lower()).encode("ascii", "ignore").decode("ascii")
     encontrados = []
@@ -191,6 +214,8 @@ async def cmd_resumir(ctx, *, busqueda: str):
 @bot.command(name="resumir_unidad")
 async def cmd_resumir_unidad(ctx, num_unidad: str):
     global detener_resumen
+    if not await verificar_listo(ctx):
+        return
     detener_resumen = False
     num = num_unidad.lower().replace("u", "").replace("unidad", "").strip()
     archivos = unidades.get(num, [])
@@ -236,22 +261,4 @@ async def cmd_parar(ctx):
     global detener_resumen
     detener_resumen = True
     await ctx.send("Deteniendo el resumen despues del texto actual...")
-
-import threading
-from http.server import HTTPServer, BaseHTTPRequestHandler
-
-class KeepAliveHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"Didactix activo 24/7")
-    def log_message(self, format, *args):
-        pass
-
-def iniciar_web():
-    puerto = int(os.environ.get("PORT", 8080))
-    HTTPServer(("0.0.0.0", puerto), KeepAliveHandler).serve_forever()
-
-threading.Thread(target=iniciar_web, daemon=True).start()
-bot.run(DISCORD_TOKEN)
 
