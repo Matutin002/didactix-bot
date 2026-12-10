@@ -23,9 +23,24 @@ todos_los_pdfs = []
 detener_resumen = False
 
 AUTORES_UNIDAD = {
-    "1": ["rivilla", "odetti", "ubicuo", "baez", "angulo", "camilloni", "davini"],
-    "2": ["litwin", "stenhouse", "gimeno", "sacristan", "feldman", "diker", "terigi"],
-    "3": ["anis", "anijovich", "camilloni", "perrenoud", "evaluacion", "celman", "santos"],
+    "1": [
+        "rivilla", "odetti", "ubicuo", "baez", "angulo rasco",
+        "aprender y ensenar en entornos virtuales", "aprendizaje situado",
+        "aprendizajeinvisible", "siemens", "garay", "narodosky", "violant",
+        "vilanova", "kaprompiendolacuartapared", "gvirtz", "justicia curricular",
+        "etcheverry", "medios de ensenanza", "dussel", "herencias, deudas y legados"
+    ],
+    "2": [
+        "justicia curricular", "torres jurjo", "angulo rasco", "aprendizaje situado",
+        "feldman", "perez gomez", "conferencia_onrubia", "desintermediacion",
+        "el aprendizaje ubicuo", "contreras", "gladys palacin", "desing thinking",
+        "souto", "carlino"
+    ],
+    "3": [
+        "steiman", "angulo rasco", "proyectos-de-aula", "abc_de_la_tarea",
+        "celaman", "estelacols", "gladys palacin", "calidad de los programas",
+        "perrenoud", "sacristan gimeno", "davini", "orientaciones basicas"
+    ],
 }
 
 def obtener_todos_pdfs():
@@ -60,6 +75,10 @@ def obtener_todos_pdfs():
 
     todos_los_pdfs = lista
     return lista, None
+
+def filtrar_por_unidad(archivos, num_unidad):
+    claves = AUTORES_UNIDAD.get(num_unidad, [])
+    return [a for a in archivos if any(c in a.display_name.lower() for c in claves)]
 
 @bot.event
 async def on_ready():
@@ -104,17 +123,56 @@ async def cmd_didactica(ctx, *, pregunta: str):
         for i in range(0, len(resultado_final), 1900):
             await ctx.send(resultado_final[i:i+1900])
 
+async def responder_unidad_especifica(ctx, num_unidad, pregunta):
+    async with ctx.typing():
+        archivos, error = await asyncio.to_thread(obtener_todos_pdfs)
+        if error:
+            await ctx.send(f"⚠️ {error}")
+            return
+        seleccionados = filtrar_por_unidad(archivos, num_unidad)
+        if not seleccionados:
+            await ctx.send(f"⚠️ No encontre textos para la Unidad {num_unidad}.")
+            return
+
+        bloques = [seleccionados[i:i+12] for i in range(0, len(seleccionados), 12)]
+        respuestas = []
+        for bloque in bloques:
+            instruccion = (
+                f"Eres un profesor asistente experto en Didactica General (Unidad {num_unidad}). "
+                "Responde basandote UNICAMENTE en los PDFs adjuntos citando el autor exacto. "
+                "Si ninguno trata el tema, responde SOLO: NADA.\n\n"
+                f"Pregunta: {pregunta}"
+            )
+            try:
+                resp = await asyncio.to_thread(
+                    client.models.generate_content,
+                    model="gemini-3.5-flash-lite",
+                    contents=bloque + [instruccion]
+                )
+                txt = resp.text.strip()
+                if txt and "NADA" not in txt[:15].upper():
+                    respuestas.append(txt)
+            except Exception as e:
+                print(f"Error en unidad {num_unidad}: {e}")
+
+        if not respuestas:
+            await ctx.send(f"No encontre esa informacion en los textos de la Unidad {num_unidad}.")
+            return
+        final = "\n\n---\n\n".join(respuestas)
+        for i in range(0, len(final), 1900):
+            await ctx.send(final[i:i+1900])
+
 @bot.command(name="u1")
 async def cmd_u1(ctx, *, pregunta: str):
-    await cmd_didactica(ctx, pregunta=pregunta)
+    await responder_unidad_especifica(ctx, "1", pregunta)
 
 @bot.command(name="u2")
 async def cmd_u2(ctx, *, pregunta: str):
-    await cmd_didactica(ctx, pregunta=pregunta)
+    await responder_unidad_especifica(ctx, "2", pregunta)
 
 @bot.command(name="u3")
 async def cmd_u3(ctx, *, pregunta: str):
-    await cmd_didactica(ctx, pregunta=pregunta)
+    await responder_unidad_especifica(ctx, "3", pregunta)
 
 @bot.command(name="general")
 async def cmd_general(ctx, *, pregunta: str):
@@ -185,62 +243,3 @@ async def procesar_resumen_lista(ctx, lista_archivos, titulo):
                         contents=[archivo, instruccion]
                     )
                     txt = f"### 📄 [{idx}/{len(lista_archivos)}] {archivo.display_name}\n" + respuesta.text
-                    for i in range(0, len(txt), 1900):
-                        await ctx.send(txt[i:i+1900])
-                    break
-                except Exception as e:
-                    if "429" in str(e) and intento == 0:
-                        await ctx.send(f"⏳ Limite de velocidad con {archivo.display_name}. Esperando 60s...")
-                        await asyncio.sleep(60)
-                    else:
-                        await ctx.send(f"⚠️ Error con {archivo.display_name}: {e}")
-            if idx < len(lista_archivos) and not detener_resumen:
-                await asyncio.sleep(35)
-    if not detener_resumen:
-        await ctx.send(f"✅ **¡Listo! Termine de resumir {titulo}.**")
-
-@bot.command(name="resumir_unidad")
-async def cmd_resumir_unidad(ctx, num_unidad: str):
-    num = num_unidad.lower().replace("u", "").replace("unidad", "").strip()
-    claves = AUTORES_UNIDAD.get(num, [])
-    if not claves:
-        await ctx.send("⚠️ Indica una unidad valida (`1`, `2` o `3`). Ejemplo: `!resumir_unidad 1`")
-        return
-    archivos, error = await asyncio.to_thread(obtener_todos_pdfs)
-    if error:
-        await ctx.send(f"⚠️ {error}")
-        return
-    seleccionados = [a for a in archivos if any(c in a.display_name.lower() for c in claves)]
-    if not seleccionados:
-        await ctx.send(f"⚠️ No encontre textos para la Unidad {num}. Usa `!lista` para revisar los nombres.")
-        return
-    await procesar_resumen_lista(ctx, seleccionados, f"la Unidad {num}")
-
-@bot.command(name="resumir_todo")
-async def cmd_resumir_todo(ctx):
-    archivos, error = await asyncio.to_thread(obtener_todos_pdfs)
-    if error:
-        await ctx.send(f"⚠️ {error}")
-        return
-    await procesar_resumen_lista(ctx, archivos, "todos los textos")
-
-@bot.command(name="parar")
-async def cmd_parar(ctx):
-    global detener_resumen
-    detener_resumen = True
-    await ctx.send("🛑 Deteniendo el resumen despues del texto actual...")
-
-class KeepAliveHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"Didactix activo 24/7")
-    def log_message(self, format, *args):
-        pass
-
-def iniciar_web():
-    puerto = int(os.environ.get("PORT", 8080))
-    HTTPServer(("0.0.0.0", puerto), KeepAliveHandler).serve_forever()
-
-threading.Thread(target=iniciar_web, daemon=True).start()
-bot.run(DISCORD_TOKEN)
