@@ -374,3 +374,4 @@ def iniciar_web():
 threading.Thread(target=iniciar_web, daemon=True).start()
 bot.run(DISCORD_TOKEN)
 
+
