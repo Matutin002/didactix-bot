@@ -36,7 +36,7 @@ def detectar_unidad(ruta):
 
 def obtener_archivos_unidad(num_unidad):
     if num_unidad in cache_unidades and cache_unidades[num_unidad]:
-        return cache_unidades[num_unidad]
+        return cache_unidades[num_unidad], None
 
     ya_en_nube = {}
     try:
@@ -44,9 +44,12 @@ def obtener_archivos_unidad(num_unidad):
             if f.display_name:
                 ya_en_nube[f.display_name] = f
     except Exception as e:
-        print(f"Aviso nube: {e}")
+        return [], f"Error conectando con Gemini API (revisa GEMINI_API_KEY en Render): {e}"
 
-    rutas_pdf = glob.glob("apuntes/**/*.pdf", recursive=True)
+    rutas_pdf = glob.glob("**/*.pdf", recursive=True)
+    if not rutas_pdf:
+        return [], "No hay ningun archivo PDF subido en el repositorio de GitHub."
+
     lista = []
     for ruta in rutas_pdf:
         if detectar_unidad(ruta) == num_unidad:
@@ -61,8 +64,12 @@ def obtener_archivos_unidad(num_unidad):
                 except Exception as e:
                     print(f"Error subiendo {nombre_limpio}: {e}")
 
+    if not lista:
+        carpetas = list(set([os.path.dirname(r) for r in rutas_pdf]))
+        return [], f"Encontre {len(rutas_pdf)} PDFs en total, pero ninguno coincide con Unidad {num_unidad}. Carpetas detectadas: {carpetas[:5]}"
+
     cache_unidades[num_unidad] = lista
-    return lista
+    return lista, None
 
 @bot.event
 async def on_ready():
@@ -70,9 +77,9 @@ async def on_ready():
 
 async def responder_unidad(ctx, num_unidad, pregunta):
     async with ctx.typing():
-        archivos = await asyncio.to_thread(obtener_archivos_unidad, num_unidad)
-        if not archivos:
-            await ctx.send(f"No encontre textos en la Unidad {num_unidad} (revisa la carpeta apuntes o tu GEMINI_API_KEY).")
+        archivos, error = await asyncio.to_thread(obtener_archivos_unidad, num_unidad)
+        if error:
+            await ctx.send(f"⚠️ {error}")
             return
 
         instruccion = (
@@ -91,7 +98,7 @@ async def responder_unidad(ctx, num_unidad, pregunta):
             for i in range(0, len(texto), 1900):
                 await ctx.send(texto[i:i+1900])
         except Exception as e:
-            await ctx.send(f"Error al consultar Unidad {num_unidad}: {e}")
+            await ctx.send(f"❌ Error al consultar Unidad {num_unidad}: {e}")
 
 @bot.command(name="u1")
 async def cmd_u1(ctx, *, pregunta: str):
@@ -124,10 +131,10 @@ async def cmd_general(ctx, *, pregunta: str):
     async with ctx.typing():
         muestra_global = []
         for u in ["1", "2", "3"]:
-            archs = await asyncio.to_thread(obtener_archivos_unidad, u)
+            archs, _ = await asyncio.to_thread(obtener_archivos_unidad, u)
             muestra_global.extend(archs[:2])
         if not muestra_global:
-            await ctx.send("No encontre textos cargados.")
+            await ctx.send("⚠️ No encontre textos cargados en las unidades.")
             return
         instruccion = (
             "Eres un profesor titular de Didactica General. "
@@ -145,7 +152,7 @@ async def cmd_general(ctx, *, pregunta: str):
             for i in range(0, len(texto), 1900):
                 await ctx.send(texto[i:i+1900])
         except Exception as e:
-            await ctx.send(f"Error en consulta general: {e}")
+            await ctx.send(f"❌ Error en consulta general: {e}")
 
 @bot.command(name="resumir")
 async def cmd_resumir(ctx, *, busqueda: str):
@@ -153,12 +160,12 @@ async def cmd_resumir(ctx, *, busqueda: str):
         termino = unicodedata.normalize("NFKD", busqueda.lower()).encode("ascii", "ignore").decode("ascii")
         encontrados = []
         for u in ["1", "2", "3", "4"]:
-            archs = await asyncio.to_thread(obtener_archivos_unidad, u)
+            archs, _ = await asyncio.to_thread(obtener_archivos_unidad, u)
             for archivo in archs:
                 if termino in archivo.display_name.lower() and archivo not in encontrados:
                     encontrados.append(archivo)
         if not encontrados:
-            await ctx.send(f"No encontre ningun PDF con {busqueda}.")
+            await ctx.send(f"⚠️ No encontre ningun PDF con **{busqueda}**.")
             return
         nombres = ", ".join([f.display_name for f in encontrados[:2]])
         instruccion = (
@@ -176,22 +183,22 @@ async def cmd_resumir(ctx, *, busqueda: str):
             for i in range(0, len(texto), 1900):
                 await ctx.send(texto[i:i+1900])
         except Exception as e:
-            await ctx.send(f"Error al resumir: {e}")
+            await ctx.send(f"❌ Error al resumir: {e}")
 
 @bot.command(name="resumir_unidad")
 async def cmd_resumir_unidad(ctx, num_unidad: str):
     global detener_resumen
     detener_resumen = False
     num = num_unidad.lower().replace("u", "").replace("unidad", "").strip()
-    await ctx.send(f"Preparando textos de la Unidad {num}...")
-    archivos = await asyncio.to_thread(obtener_archivos_unidad, num)
-    if not archivos:
-        await ctx.send(f"No encontre textos en la Unidad {num}.")
+    await ctx.send(f"📚 Preparando textos de la Unidad {num}...")
+    archivos, error = await asyncio.to_thread(obtener_archivos_unidad, num)
+    if error:
+        await ctx.send(f"⚠️ {error}")
         return
-    await ctx.send(f"Iniciando resumen de la Unidad {num} ({len(archivos)} textos). Usa !parar para detenerlo...")
+    await ctx.send(f"Iniciando resumen de la Unidad {num} ({len(archivos)} textos). Usa `!parar` para detenerlo...")
     for idx, archivo in enumerate(archivos, 1):
         if detener_resumen:
-            await ctx.send("Resumen detenido.")
+            await ctx.send("🛑 Resumen detenido.")
             return
         async with ctx.typing():
             instruccion = (
@@ -207,26 +214,26 @@ async def cmd_resumir_unidad(ctx, num_unidad: str):
                         model="gemini-3.5-flash-lite",
                         contents=[archivo, instruccion]
                     )
-                    txt = f"### [{idx}/{len(archivos)}] {archivo.display_name}\n" + respuesta.text
+                    txt = f"### 📄 [{idx}/{len(archivos)}] {archivo.display_name}\n" + respuesta.text
                     for i in range(0, len(txt), 1900):
                         await ctx.send(txt[i:i+1900])
                     break
                 except Exception as e:
                     if "429" in str(e) and intento == 0:
-                        await ctx.send(f"Limite de velocidad con {archivo.display_name}. Esperando 60s...")
+                        await ctx.send(f"⏳ Limite de velocidad con {archivo.display_name}. Esperando 60s...")
                         await asyncio.sleep(60)
                     else:
-                        await ctx.send(f"Error con {archivo.display_name}: {e}")
+                        await ctx.send(f"⚠️ Error con {archivo.display_name}: {e}")
             if idx < len(archivos) and not detener_resumen:
                 await asyncio.sleep(35)
     if not detener_resumen:
-        await ctx.send(f"Listo! Termine de resumir toda la Unidad {num}.")
+        await ctx.send(f"✅ **¡Listo! Termine de resumir toda la Unidad {num}.**")
 
 @bot.command(name="parar")
 async def cmd_parar(ctx):
     global detener_resumen
     detener_resumen = True
-    await ctx.send("Deteniendo el resumen despues del texto actual...")
+    await ctx.send("🛑 Deteniendo el resumen despues del texto actual...")
 
 class KeepAliveHandler(BaseHTTPRequestHandler):
     def do_GET(self):
